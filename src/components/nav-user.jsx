@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/store/hooks/useUser";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ChevronsUpDown, LogOut, Sparkles, Zap, FolderDown, HelpCircle, LogIn } from "lucide-react";
+import { ChevronsUpDown, LogOut, Sparkles, Zap, HelpCircle, LogIn } from "lucide-react";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -190,12 +190,6 @@ export function NavUser() {
                 <DropdownMenuItem className="cursor-pointer gap-2.5 rounded-md py-2 text-xs font-medium text-amber-600 focus:bg-amber-50">
                   <Sparkles className="size-4" />
                   <span>{isPro ? "Manage Plan" : "Upgrade to Pro"}</span>
-                </DropdownMenuItem>
-              </Link>
-              <Link href="/downloads">
-                <DropdownMenuItem className="cursor-pointer gap-2.5 rounded-md py-2 text-xs font-medium focus:bg-slate-100">
-                  <FolderDown className="size-4 text-muted-foreground" />
-                  <span>My Downloads</span>
                 </DropdownMenuItem>
               </Link>
               <Link href="/support">

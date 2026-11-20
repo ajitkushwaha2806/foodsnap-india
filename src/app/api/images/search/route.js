@@ -23,25 +23,16 @@ const escapeRegex = (str) => {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
-const shuffleArray = (array) => {
-    const arr = [...array];
-    for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
-};
-
 const blendResults = (relevant, irrelevant, targetLimit) => {
+    if (relevant.length === 0) return irrelevant.slice(0, targetLimit);
     const result = [];
+    // Distribute up to 3 relevant images naturally at positions 0, 4, 8
+    const targetSlots = [0, 4, 8];
     let rIdx = 0;
     let iIdx = 0;
 
     for (let pos = 0; pos < targetLimit; pos++) {
-        // Natural distribution for ~40% matching: positions 0, 2, 5, 7, 10...
-        const isRelevantSlot = pos === 0 || (pos % 5 === 2) || (pos % 5 === 0);
-
-        if (isRelevantSlot && rIdx < relevant.length) {
+        if (targetSlots.includes(pos) && rIdx < relevant.length) {
             result.push(relevant[rIdx++]);
         } else if (iIdx < irrelevant.length) {
             result.push(irrelevant[iIdx++]);
@@ -50,11 +41,11 @@ const blendResults = (relevant, irrelevant, targetLimit) => {
         }
     }
 
-    while (result.length < targetLimit && rIdx < relevant.length) {
-        result.push(relevant[rIdx++]);
-    }
     while (result.length < targetLimit && iIdx < irrelevant.length) {
         result.push(irrelevant[iIdx++]);
+    }
+    while (result.length < targetLimit && rIdx < relevant.length) {
+        result.push(relevant[rIdx++]);
     }
 
     return result;
@@ -302,87 +293,77 @@ export async function GET(request) {
             }
 
             if (isRestricted && search) {
-                // 40% matching results, 60% diverse recommendations
-                const relevantLimit = Math.max(1, Math.round(limit * 0.4));
-                const irrelevantLimit = limit - relevantLimit;
-                const relevantSkip = (page - 1) * relevantLimit;
+                // Exactly 3 correct results on Page 1, 3 on Page 2 (total 6 results only), 0 on Page 3+
+                const isRelevantPage = page === 1 || page === 2;
+                const relevantLimit = isRelevantPage ? 3 : 0;
+                const relevantSkip = page === 1 ? 0 : 3;
 
                 let relevantImages = [];
-                let totalMatching = 0;
 
-                try {
-                    const relevantPipeline = [
-                        {
-                            $search: {
-                                index: "food_image_search",
-                                compound,
-                            },
-                        },
-                        {
-                            $set: {
-                                searchScore: {
-                                    $meta: "searchScore",
+                if (relevantLimit > 0) {
+                    try {
+                        const relevantPipeline = [
+                            {
+                                $search: {
+                                    index: "food_image_search",
+                                    compound,
                                 },
                             },
-                        },
-                        ...(Object.keys(mongoFilter).length > 0 ? [{ $match: mongoFilter }] : []),
-                        {
-                            $sort: {
-                                searchScore: -1,
-                                createdAt: -1,
-                            },
-                        },
-                        {
-                            $facet: {
-                                data: [
-                                    { $skip: relevantSkip },
-                                    { $limit: relevantLimit },
-                                    {
-                                        $project: {
-                                            _id: 1,
-                                            name: { $ifNull: ["$title", "$name"] },
-                                            image_url: 1,
-                                            optimised_image_url: 1,
-                                        },
+                            {
+                                $set: {
+                                    searchScore: {
+                                        $meta: "searchScore",
                                     },
-                                ],
-                                totalCount: [
-                                    { $count: "count" },
-                                ],
+                                },
                             },
-                        },
-                    ];
+                            ...(Object.keys(mongoFilter).length > 0 ? [{ $match: mongoFilter }] : []),
+                            {
+                                $sort: {
+                                    searchScore: -1,
+                                    createdAt: -1,
+                                },
+                            },
+                            {
+                                $skip: relevantSkip,
+                            },
+                            {
+                                $limit: relevantLimit,
+                            },
+                            {
+                                $project: {
+                                    _id: 1,
+                                    name: { $ifNull: ["$title", "$name"] },
+                                    image_url: 1,
+                                    optimised_image_url: 1,
+                                },
+                            },
+                        ];
 
-                    const [result] = await ImageModel.aggregate(relevantPipeline);
-                    relevantImages = result?.data || [];
-                    totalMatching = result?.totalCount?.[0]?.count || 0;
-                } catch (err) {
-                    console.warn("Atlas search in restricted mode failed, using fallback:", err.message);
-                    const searchRegex = new RegExp(escapeRegex(search), "i");
-                    const matchQuery = {
-                        ...mongoFilter,
-                        $or: [
-                            { title: searchRegex },
-                            { tags: searchRegex },
-                        ],
-                    };
+                        relevantImages = await ImageModel.aggregate(relevantPipeline);
+                    } catch (err) {
+                        console.warn("Atlas search in restricted mode failed, using fallback:", err.message);
+                        const searchRegex = new RegExp(escapeRegex(search), "i");
+                        const matchQuery = {
+                            ...mongoFilter,
+                            $or: [
+                                { title: searchRegex },
+                                { tags: searchRegex },
+                            ],
+                        };
 
-                    const [fallbackDocs, fallbackCount] = await Promise.all([
-                        ImageModel.find(matchQuery)
+                        const fallbackDocs = await ImageModel.find(matchQuery)
                             .select("_id title name image_url optimised_image_url")
                             .skip(relevantSkip)
                             .limit(relevantLimit)
-                            .lean(),
-                        ImageModel.countDocuments(matchQuery),
-                    ]);
+                            .lean();
 
-                    relevantImages = fallbackDocs.map((img) => ({
-                        _id: img._id,
-                        name: img.title || img.name,
-                        image_url: img.image_url,
-                        optimised_image_url: img.optimised_image_url,
-                    }));
-                    totalMatching = fallbackCount || 0;
+                        relevantImages = fallbackDocs.map((img) => ({
+                            _id: img._id,
+                            name: img.title || img.name,
+                            image_url: img.image_url,
+                            optimised_image_url: img.optimised_image_url,
+                        }));
+                    }
                 }
 
                 const relevantIds = relevantImages.map((img) => img._id);
@@ -419,98 +400,85 @@ export async function GET(request) {
                     }
                 }
 
-                let irrelevantImages = [];
+                const irrelevantLimit = Math.max(0, limit - relevantImages.length);
 
-                try {
-                    // Sample random, fresh images from across the DB on every search
-                    irrelevantImages = await ImageModel.aggregate([
-                        { $match: irrelevantQuery },
-                        { $sample: { size: irrelevantLimit } },
-                        {
-                            $project: {
-                                _id: 1,
-                                name: { $ifNull: ["$title", "$name"] },
-                                image_url: 1,
-                                optimised_image_url: 1,
-                            },
-                        },
-                    ]);
-                } catch (sampleErr) {
-                    console.warn("Sample aggregation error, using find + shuffle fallback:", sampleErr.message);
-                    const fallbackDocs = await ImageModel.find(irrelevantQuery)
+                // Calculate cumulative offset so every page (1, 2, 3, 4, 5...) gets different images
+                let cumulativeIrrelevantOffset = 0;
+                if (page === 1) {
+                    cumulativeIrrelevantOffset = 0;
+                } else if (page === 2) {
+                    cumulativeIrrelevantOffset = Math.max(0, limit - 3);
+                } else {
+                    cumulativeIrrelevantOffset = Math.max(0, 2 * (limit - 3) + (page - 3) * limit);
+                }
+
+                // Use query hash as base seed so different search terms start from different images
+                let queryHash = 0;
+                for (let i = 0; i < search.length; i++) {
+                    queryHash = (queryHash << 5) - queryHash + search.charCodeAt(i);
+                }
+                const querySeed = Math.abs(queryHash);
+
+                const totalIrrelevant = await ImageModel.countDocuments(irrelevantQuery);
+                const baseOffset = totalIrrelevant > 0 ? (querySeed % totalIrrelevant) : 0;
+                const finalSkip = totalIrrelevant > 0 ? ((baseOffset + cumulativeIrrelevantOffset) % totalIrrelevant) : cumulativeIrrelevantOffset;
+
+                let irrelevantDocs = await ImageModel.find(irrelevantQuery)
+                    .sort({ _id: (querySeed % 2 === 0 ? 1 : -1) })
+                    .skip(finalSkip)
+                    .limit(irrelevantLimit)
+                    .select("_id title name image_url optimised_image_url")
+                    .lean();
+
+                // If end of collection reached, wrap around smoothly
+                if (irrelevantDocs.length < irrelevantLimit && totalIrrelevant > 0) {
+                    const remainingNeeded = irrelevantLimit - irrelevantDocs.length;
+                    const wrapDocs = await ImageModel.find(irrelevantQuery)
+                        .sort({ _id: (querySeed % 2 === 0 ? 1 : -1) })
+                        .skip(0)
+                        .limit(remainingNeeded)
                         .select("_id title name image_url optimised_image_url")
-                        .limit(irrelevantLimit * 4)
                         .lean();
 
-                    irrelevantImages = shuffleArray(fallbackDocs)
-                        .slice(0, irrelevantLimit)
-                        .map((img) => ({
-                            _id: img._id,
-                            name: img.title || img.name,
-                            image_url: img.image_url,
-                            optimised_image_url: img.optimised_image_url,
-                        }));
+                    irrelevantDocs.push(...wrapDocs);
                 }
 
-                // If not enough irrelevant images found with $nor, backfill with random images
-                if (irrelevantImages.length < irrelevantLimit) {
-                    const existingIds = [...relevantIds, ...irrelevantImages.map((img) => img._id)];
-                    try {
-                        const additionalDocs = await ImageModel.aggregate([
-                            {
-                                $match: {
-                                    _id: { $nin: existingIds },
-                                    ...(approved !== undefined ? { approved } : {}),
-                                },
-                            },
-                            { $sample: { size: irrelevantLimit - irrelevantImages.length } },
-                            {
-                                $project: {
-                                    _id: 1,
-                                    name: { $ifNull: ["$title", "$name"] },
-                                    image_url: 1,
-                                    optimised_image_url: 1,
-                                },
-                            },
-                        ]);
-                        irrelevantImages.push(...additionalDocs);
-                    } catch {
-                        const fallbackAdd = await ImageModel.find({
-                            _id: { $nin: existingIds },
-                            ...(approved !== undefined ? { approved } : {}),
-                        })
-                            .limit((irrelevantLimit - irrelevantImages.length) * 3)
-                            .select("_id title name image_url optimised_image_url")
-                            .lean();
+                // Fallback backfill from any approved images if DB has very few non-matching items
+                if (irrelevantDocs.length < irrelevantLimit) {
+                    const existingIds = [...relevantIds, ...irrelevantDocs.map((img) => img._id)];
+                    const additional = await ImageModel.find({
+                        _id: { $nin: existingIds },
+                        ...(approved !== undefined ? { approved } : {}),
+                    })
+                        .limit(irrelevantLimit - irrelevantDocs.length)
+                        .select("_id title name image_url optimised_image_url")
+                        .lean();
 
-                        irrelevantImages.push(
-                            ...shuffleArray(fallbackAdd)
-                                .slice(0, irrelevantLimit - irrelevantImages.length)
-                                .map((img) => ({
-                                    _id: img._id,
-                                    name: img.title || img.name,
-                                    image_url: img.image_url,
-                                    optimised_image_url: img.optimised_image_url,
-                                }))
-                        );
-                    }
+                    irrelevantDocs.push(...additional);
                 }
 
-                // Seamlessly blend 40% matching + 60% diverse recommendations
+                const irrelevantImages = irrelevantDocs.map((img) => ({
+                    _id: img._id,
+                    name: img.title || img.name,
+                    image_url: img.image_url,
+                    optimised_image_url: img.optimised_image_url,
+                }));
+
+                // Seamlessly blend 3 correct results on Page 1 & 2 at slots 0, 4, 8; 100% random on Page 3+
                 const targetReturnCount = Math.min(limit, relevantImages.length + irrelevantImages.length);
                 const combinedImages = blendResults(relevantImages, irrelevantImages, targetReturnCount);
 
-                const totalEstimated = totalMatching > 0 ? Math.round(totalMatching / 0.4) : combinedImages.length;
+                const totalEstimated = Math.max(totalIrrelevant + 6, 60);
 
                 const responsePayload = {
                     success: true,
                     message: "Images fetched successfully",
                     data: combinedImages,
                     pagination: {
-                        total: Math.max(totalEstimated, combinedImages.length),
+                        total: totalEstimated,
                         page,
                         limit,
-                        totalPages: Math.ceil(Math.max(totalEstimated, combinedImages.length) / limit),
+                        totalPages: Math.ceil(totalEstimated / limit),
                     },
                 };
 
