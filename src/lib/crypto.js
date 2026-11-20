@@ -46,9 +46,6 @@ function fromBase64(base64) {
   return bytes;
 }
 
-/**
- * Encrypt a JSON payload into a Base64 string
- */
 export async function encryptPayload(data) {
   try {
     const key = await getCryptoKey();
