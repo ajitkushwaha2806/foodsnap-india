@@ -40,6 +40,7 @@ function CreditsBanner() {
         (user?.subscription?.isActive && planKey !== "free") ||
         (planKey !== "free" && user?.subscription?.expiresAt && new Date(user.subscription.expiresAt) > new Date())
     );
+    const isUnlimited = isSubscribed && (planKey === "premium" || planKey === "unlimited");
 
     const planName = isSubscribed
         ? planKey === "basic"
@@ -62,9 +63,11 @@ function CreditsBanner() {
                         {planName}
                     </span>
                 </div>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-primary/10 text-primary">
-                    {credits} Credits
-                </span>
+                {!isUnlimited && (
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-primary/10 text-primary">
+                        {credits} Credits
+                    </span>
+                )}
             </div>
 
             <p className="text-[11px] text-muted-foreground leading-relaxed mb-3">
@@ -77,7 +80,7 @@ function CreditsBanner() {
                 href="/pricing"
                 className="flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-xs transition-all duration-200 group/btn"
             >
-                <span>{isSubscribed ? "Get More Credits" : "Upgrade to Pro"}</span>
+                <span>{isUnlimited ? "Manage Plan" : isSubscribed ? "Get More Credits" : "Upgrade to Pro"}</span>
                 <ArrowRight className="size-3 transition-transform duration-200 group-hover/btn:translate-x-0.5" />
             </Link>
         </div>

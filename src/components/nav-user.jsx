@@ -25,6 +25,7 @@ export function NavUser() {
     (user?.subscription?.isActive && planKey !== "free") ||
     (planKey !== "free" && user?.subscription?.expiresAt && new Date(user.subscription.expiresAt) > new Date())
   );
+  const isUnlimited = isSubscribed && (planKey === "premium" || planKey === "unlimited");
   const isPro = isSubscribed;
   const planDisplay = isSubscribed
     ? planKey === "basic"
@@ -126,7 +127,7 @@ export function NavUser() {
                       </span>
                     </div>
                     <span className="truncate text-[11px] text-muted-foreground">
-                      {user?.email || user?.phone || `${credits} credits`}
+                      {user?.email || user?.phone || (isUnlimited ? "Unlimited Plan" : `${credits} credits`)}
                     </span>
                   </div>
 
@@ -170,17 +171,19 @@ export function NavUser() {
               </div>
 
               {/* Credits & Plan summary badge */}
-              <div className="mt-2.5 flex items-center justify-between rounded-md bg-slate-50 px-2.5 py-1.5 border border-slate-100">
-                <div className="flex items-center gap-1.5">
-                  <Zap className="size-3.5 text-amber-500 fill-amber-500" />
-                  <span className="text-xs font-medium text-slate-700">
-                    Credits
+              {!isUnlimited && (
+                <div className="mt-2.5 flex items-center justify-between rounded-md bg-slate-50 px-2.5 py-1.5 border border-slate-100">
+                  <div className="flex items-center gap-1.5">
+                    <Zap className="size-3.5 text-amber-500 fill-amber-500" />
+                    <span className="text-xs font-medium text-slate-700">
+                      Credits
+                    </span>
+                  </div>
+                  <span className="text-xs font-bold text-primary">
+                    {credits} left
                   </span>
                 </div>
-                <span className="text-xs font-bold text-primary">
-                  {credits} left
-                </span>
-              </div>
+              )}
             </DropdownMenuLabel>
 
             <DropdownMenuSeparator className="my-1" />
