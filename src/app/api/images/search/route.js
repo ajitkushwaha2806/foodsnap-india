@@ -26,8 +26,8 @@ const escapeRegex = (str) => {
 const blendResults = (relevant, irrelevant, targetLimit) => {
     if (relevant.length === 0) return irrelevant.slice(0, targetLimit);
     const result = [];
-    // Distribute up to 3 relevant images naturally at positions 0, 4, 8
-    const targetSlots = [0, 4, 8];
+    // Place the single relevant image at position 0, rest unrelated
+    const targetSlots = [0];
     let rIdx = 0;
     let iIdx = 0;
 
@@ -293,10 +293,9 @@ export async function GET(request) {
             }
 
             if (isRestricted && search) {
-                // Exactly 3 correct results on Page 1, 3 on Page 2 (total 6 results only), 0 on Page 3+
-                const isRelevantPage = page === 1 || page === 2;
-                const relevantLimit = isRelevantPage ? 3 : 0;
-                const relevantSkip = page === 1 ? 0 : 3;
+                // Display just 1 relevant image per page, rest all unrelated
+                const relevantLimit = 1;
+                const relevantSkip = page - 1;
 
                 let relevantImages = [];
 
@@ -402,73 +401,90 @@ export async function GET(request) {
 
                 const irrelevantLimit = Math.max(0, limit - relevantImages.length);
 
-                // Calculate cumulative offset so every page (1, 2, 3, 4, 5...) gets different images
-                let cumulativeIrrelevantOffset = 0;
-                if (page === 1) {
-                    cumulativeIrrelevantOffset = 0;
-                } else if (page === 2) {
-                    cumulativeIrrelevantOffset = Math.max(0, limit - 3);
-                } else {
-                    cumulativeIrrelevantOffset = Math.max(0, 2 * (limit - 3) + (page - 3) * limit);
-                }
+                let irrelevantImages = [];
+                if (irrelevantLimit > 0) {
+                    try {
+                        irrelevantImages = await ImageModel.aggregate([
+                            { $match: irrelevantQuery },
+                            { $sample: { size: irrelevantLimit } },
+                            {
+                                $project: {
+                                    _id: 1,
+                                    name: { $ifNull: ["$title", "$name"] },
+                                    image_url: 1,
+                                    optimised_image_url: 1,
+                                },
+                            },
+                        ]);
+                    } catch (sampleErr) {
+                        console.warn("Sample aggregation error, using find + random slice fallback:", sampleErr.message);
+                        const fallbackDocs = await ImageModel.find(irrelevantQuery)
+                            .select("_id title name image_url optimised_image_url")
+                            .limit(irrelevantLimit * 4)
+                            .lean();
 
-                // Use query hash as base seed so different search terms start from different images
-                let queryHash = 0;
-                for (let i = 0; i < search.length; i++) {
-                    queryHash = (queryHash << 5) - queryHash + search.charCodeAt(i);
-                }
-                const querySeed = Math.abs(queryHash);
-
-                const totalIrrelevant = await ImageModel.countDocuments(irrelevantQuery);
-                const baseOffset = totalIrrelevant > 0 ? (querySeed % totalIrrelevant) : 0;
-                const finalSkip = totalIrrelevant > 0 ? ((baseOffset + cumulativeIrrelevantOffset) % totalIrrelevant) : cumulativeIrrelevantOffset;
-
-                let irrelevantDocs = await ImageModel.find(irrelevantQuery)
-                    .sort({ _id: (querySeed % 2 === 0 ? 1 : -1) })
-                    .skip(finalSkip)
-                    .limit(irrelevantLimit)
-                    .select("_id title name image_url optimised_image_url")
-                    .lean();
-
-                // If end of collection reached, wrap around smoothly
-                if (irrelevantDocs.length < irrelevantLimit && totalIrrelevant > 0) {
-                    const remainingNeeded = irrelevantLimit - irrelevantDocs.length;
-                    const wrapDocs = await ImageModel.find(irrelevantQuery)
-                        .sort({ _id: (querySeed % 2 === 0 ? 1 : -1) })
-                        .skip(0)
-                        .limit(remainingNeeded)
-                        .select("_id title name image_url optimised_image_url")
-                        .lean();
-
-                    irrelevantDocs.push(...wrapDocs);
+                        irrelevantImages = fallbackDocs
+                            .sort(() => Math.random() - 0.5)
+                            .slice(0, irrelevantLimit)
+                            .map((img) => ({
+                                _id: img._id,
+                                name: img.title || img.name,
+                                image_url: img.image_url,
+                                optimised_image_url: img.optimised_image_url,
+                            }));
+                    }
                 }
 
                 // Fallback backfill from any approved images if DB has very few non-matching items
-                if (irrelevantDocs.length < irrelevantLimit) {
-                    const existingIds = [...relevantIds, ...irrelevantDocs.map((img) => img._id)];
-                    const additional = await ImageModel.find({
-                        _id: { $nin: existingIds },
-                        ...(approved !== undefined ? { approved } : {}),
-                    })
-                        .limit(irrelevantLimit - irrelevantDocs.length)
-                        .select("_id title name image_url optimised_image_url")
-                        .lean();
+                if (irrelevantImages.length < irrelevantLimit) {
+                    const existingIds = [...relevantIds, ...irrelevantImages.map((img) => img._id)];
+                    const needed = irrelevantLimit - irrelevantImages.length;
+                    try {
+                        const additionalDocs = await ImageModel.aggregate([
+                            {
+                                $match: {
+                                    _id: { $nin: existingIds },
+                                    ...(approved !== undefined ? { approved } : {}),
+                                },
+                            },
+                            { $sample: { size: needed } },
+                            {
+                                $project: {
+                                    _id: 1,
+                                    name: { $ifNull: ["$title", "$name"] },
+                                    image_url: 1,
+                                    optimised_image_url: 1,
+                                },
+                            },
+                        ]);
+                        irrelevantImages.push(...additionalDocs);
+                    } catch {
+                        const additional = await ImageModel.find({
+                            _id: { $nin: existingIds },
+                            ...(approved !== undefined ? { approved } : {}),
+                        })
+                            .limit(needed)
+                            .select("_id title name image_url optimised_image_url")
+                            .lean();
 
-                    irrelevantDocs.push(...additional);
+                        irrelevantImages.push(
+                            ...additional.map((img) => ({
+                                _id: img._id,
+                                name: img.title || img.name,
+                                image_url: img.image_url,
+                                optimised_image_url: img.optimised_image_url,
+                            }))
+                        );
+                    }
                 }
 
-                const irrelevantImages = irrelevantDocs.map((img) => ({
-                    _id: img._id,
-                    name: img.title || img.name,
-                    image_url: img.image_url,
-                    optimised_image_url: img.optimised_image_url,
-                }));
+                const totalIrrelevant = await ImageModel.countDocuments(irrelevantQuery);
 
-                // Seamlessly blend 3 correct results on Page 1 & 2 at slots 0, 4, 8; 100% random on Page 3+
+                // Seamlessly blend 1 relevant image at slot 0 with all remaining unrelated images
                 const targetReturnCount = Math.min(limit, relevantImages.length + irrelevantImages.length);
                 const combinedImages = blendResults(relevantImages, irrelevantImages, targetReturnCount);
 
-                const totalEstimated = Math.max(totalIrrelevant + 6, 60);
+                const totalEstimated = Math.max(totalIrrelevant, 60);
 
                 const responsePayload = {
                     success: true,

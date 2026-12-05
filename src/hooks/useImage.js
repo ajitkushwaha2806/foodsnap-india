@@ -22,15 +22,32 @@ export function useImage() {
     },
     mutationFn: async ({ imageId, title = "food-image" }) => {
       const res = await apiClient.get(`/api/images/${imageId}/download`);
-      const { imageUrl } = res.data;
+      const { imageUrl, optimisedImageUrl } = res.data;
 
-      if (!imageUrl) {
+      const candidateUrls = [imageUrl, optimisedImageUrl].filter(
+        (url, index, arr) => Boolean(url) && arr.indexOf(url) === index
+      );
+
+      if (candidateUrls.length === 0) {
         throw new Error("Image download URL unavailable.");
       }
-      
-      const imageResponse = await axios.get(imageUrl, {
-        responseType: "blob",
-      });
+
+      let imageResponse = null;
+      let lastError = null;
+      for (const url of candidateUrls) {
+        try {
+          imageResponse = await axios.get(url, {
+            responseType: "blob",
+          });
+          break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
+      if (!imageResponse) {
+        throw lastError || new Error("Failed to download image.");
+      }
 
       const blobUrl = window.URL.createObjectURL(new Blob([imageResponse.data]));
       const link = document.createElement("a");
