@@ -20,11 +20,11 @@ export function useImage() {
         image_title: variables.title,
       });
     },
-    mutationFn: async ({ imageId, title = "food-image" }) => {
+    mutationFn: async ({ imageId, title = "food-image", displayUrl = "" }) => {
       const res = await apiClient.get(`/api/images/${imageId}/download`);
       const { imageUrl, optimisedImageUrl } = res.data;
 
-      const candidateUrls = [optimisedImageUrl, imageUrl].filter(
+      const candidateUrls = [displayUrl, optimisedImageUrl, imageUrl].filter(
         (url, index, arr) => Boolean(url) && arr.indexOf(url) === index
       );
 
@@ -44,6 +44,19 @@ export function useImage() {
           break;
         } catch (err) {
           lastError = err;
+        }
+      }
+
+      // Fallback to same-origin server proxy when direct fetch hits CORS or network errors
+      if (!imageResponse) {
+        try {
+          imageResponse = await apiClient.get(`/api/images/${imageId}/download`, {
+            params: { proxy: "1" },
+            responseType: "blob",
+          });
+          downloadedUrl = candidateUrls[0];
+        } catch (proxyErr) {
+          lastError = proxyErr;
         }
       }
 
@@ -130,8 +143,8 @@ export function useImage() {
   });
 
   return {
-    handleDownloadImage: (imageId, title) =>
-      downloadMutation.mutateAsync({ imageId, title }),
+    handleDownloadImage: (imageId, title, displayUrl) =>
+      downloadMutation.mutateAsync({ imageId, title, displayUrl }),
     handleReportImage: (imageId) => reportMutation.mutateAsync(imageId),
     isDownloading: downloadMutation.isPending,
     isReporting: reportMutation.isPending,

@@ -41,7 +41,7 @@ export const ImageCard = ({ title = "", name = "", img = "", image_url = "", opt
 
     setIsDownloading(true);
     try {
-      await handleDownloadImage(imageId, displayTitle);
+      await handleDownloadImage(imageId, displayTitle, currentSrc);
     } catch (err) {
       console.error("Download error:", err);
     } finally {

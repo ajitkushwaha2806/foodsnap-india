@@ -13,8 +13,47 @@ export async function POST(request, { params }) {
   return handleDownload(request, params);
 }
 
+async function proxyImageDownload(image) {
+  const candidates = [image.optimised_image_url, image.image_url].filter(
+    (url, index, arr) => Boolean(url) && arr.indexOf(url) === index
+  );
+
+  for (const url of candidates) {
+    try {
+      const upstream = await fetch(url);
+      if (!upstream.ok) continue;
+
+      const buffer = await upstream.arrayBuffer();
+      const contentType = upstream.headers.get("content-type") || "image/jpeg";
+      const extMatch = url.split("?")[0].match(/\.([a-zA-Z0-9]+)$/);
+      const ext = extMatch?.[1]?.toLowerCase() || contentType.split("/")?.[1]?.replace("jpeg", "jpg") || "jpg";
+      const cleanTitle = (image.title || "food-image")
+        .replace(/[^a-zA-Z0-9-_ ]/g, "")
+        .trim()
+        .replace(/\s+/g, "-");
+
+      return new NextResponse(buffer, {
+        status: 200,
+        headers: {
+          "Content-Type": contentType,
+          "Content-Disposition": `attachment; filename="${cleanTitle || "food-image"}.${ext}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    } catch {
+      // Try next candidate URL
+    }
+  }
+
+  return NextResponse.json(
+    { success: false, message: "Failed to fetch image from storage." },
+    { status: 502 }
+  );
+}
+
 async function handleDownload(request, params) {
   try {
+    const isProxy = new URL(request.url).searchParams.get("proxy") === "1";
     const authUser = getAuthUser(request);
     if (!authUser || !authUser.userId) {
       return NextResponse.json(
@@ -64,6 +103,9 @@ async function handleDownload(request, params) {
     });
 
     if (existingDownload) {
+      if (isProxy) {
+        return proxyImageDownload(image);
+      }
       return NextResponse.json({
         success: true,
         message: "Download ready (already unlocked)",
@@ -101,6 +143,10 @@ async function handleDownload(request, params) {
     user.totalImagesDownloaded = (user.totalImagesDownloaded || 0) + 1;
     await user.save();
     await ImageModel.findByIdAndUpdate(imageId, { $inc: { downloads: 1 } });
+
+    if (isProxy) {
+      return proxyImageDownload(image);
+    }
 
     return NextResponse.json({
       success: true,
