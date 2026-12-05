@@ -67,7 +67,7 @@ async function handleDownload(request, params) {
       return NextResponse.json({
         success: true,
         message: "Download ready (already unlocked)",
-        imageUrl: image.image_url || image.optimised_image_url,
+        imageUrl: image.optimised_image_url || image.image_url,
         optimisedImageUrl: image.optimised_image_url,
         title: image.title,
         imageId: image._id,
@@ -105,7 +105,7 @@ async function handleDownload(request, params) {
     return NextResponse.json({
       success: true,
       message: "Download ready",
-      imageUrl: image.image_url || image.optimised_image_url,
+      imageUrl: image.optimised_image_url || image.image_url,
       optimisedImageUrl: image.optimised_image_url,
       title: image.title,
       imageId: image._id,

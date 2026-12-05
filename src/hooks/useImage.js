@@ -24,7 +24,7 @@ export function useImage() {
       const res = await apiClient.get(`/api/images/${imageId}/download`);
       const { imageUrl, optimisedImageUrl } = res.data;
 
-      const candidateUrls = [imageUrl, optimisedImageUrl].filter(
+      const candidateUrls = [optimisedImageUrl, imageUrl].filter(
         (url, index, arr) => Boolean(url) && arr.indexOf(url) === index
       );
 
@@ -33,12 +33,14 @@ export function useImage() {
       }
 
       let imageResponse = null;
+      let downloadedUrl = "";
       let lastError = null;
       for (const url of candidateUrls) {
         try {
           imageResponse = await axios.get(url, {
             responseType: "blob",
           });
+          downloadedUrl = url;
           break;
         } catch (err) {
           lastError = err;
@@ -49,11 +51,16 @@ export function useImage() {
         throw lastError || new Error("Failed to download image.");
       }
 
-      const blobUrl = window.URL.createObjectURL(new Blob([imageResponse.data]));
+      const blob = new Blob([imageResponse.data]);
+      const urlExtMatch = downloadedUrl.split("?")[0].match(/\.([a-zA-Z0-9]+)$/);
+      const mimeExt = imageResponse.data?.type?.split("/")?.[1]?.replace("jpeg", "jpg");
+      const ext = urlExtMatch?.[1]?.toLowerCase() || mimeExt || "jpg";
+
+      const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = blobUrl;
       const cleanTitle = (title || "food-image").replace(/[^a-zA-Z0-9-_ ]/g, "").trim().replace(/\s+/g, "-");
-      link.setAttribute("download", `${cleanTitle}.jpg`);
+      link.setAttribute("download", `${cleanTitle}.${ext}`);
       document.body.appendChild(link);
       link.click();
       link.remove();
