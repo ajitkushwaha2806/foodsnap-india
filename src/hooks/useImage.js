@@ -8,6 +8,45 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import posthog from "posthog-js";
 import { trackMetaCustomEvent } from "@/lib/meta-pixel";
 
+async function convertBlobToJpeg(blob) {
+  const objectUrl = window.URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Failed to decode image for JPEG conversion."));
+      image.src = objectUrl;
+    });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Canvas 2D context unavailable.");
+    }
+
+    // Fill white background in case source image has alpha transparency
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (result) => {
+          if (result) resolve(result);
+          else reject(new Error("Failed to encode image as JPEG."));
+        },
+        "image/jpeg",
+        0.95
+      );
+    });
+  } finally {
+    window.URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function useImage() {
   const queryClient = useQueryClient();
   const { fetchUser } = useUser();
@@ -64,16 +103,19 @@ export function useImage() {
         throw lastError || new Error("Failed to download image.");
       }
 
-      const blob = new Blob([imageResponse.data]);
-      const urlExtMatch = downloadedUrl.split("?")[0].match(/\.([a-zA-Z0-9]+)$/);
-      const mimeExt = imageResponse.data?.type?.split("/")?.[1]?.replace("jpeg", "jpg");
-      const ext = urlExtMatch?.[1]?.toLowerCase() || mimeExt || "jpg";
+      const rawBlob = imageResponse.data instanceof Blob
+        ? imageResponse.data
+        : new Blob([imageResponse.data]);
+      const isAlreadyJpeg =
+        rawBlob.type === "image/jpeg" ||
+        /\.jpe?g(\?|$)/i.test(downloadedUrl);
+      const jpegBlob = isAlreadyJpeg ? rawBlob : await convertBlobToJpeg(rawBlob);
 
-      const blobUrl = window.URL.createObjectURL(blob);
+      const blobUrl = window.URL.createObjectURL(jpegBlob);
       const link = document.createElement("a");
       link.href = blobUrl;
       const cleanTitle = (title || "food-image").replace(/[^a-zA-Z0-9-_ ]/g, "").trim().replace(/\s+/g, "-");
-      link.setAttribute("download", `${cleanTitle}.${ext}`);
+      link.setAttribute("download", `${cleanTitle || "food-image"}.jpg`);
       document.body.appendChild(link);
       link.click();
       link.remove();
