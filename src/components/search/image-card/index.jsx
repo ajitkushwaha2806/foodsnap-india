@@ -151,6 +151,7 @@ export const ImageCard = ({ title = "", name = "", img = "", image_url = "", opt
                 src={currentSrc}
                 alt={displayTitle}
                 onError={handleImageError}
+                onClick={isDownloading ? undefined : startDownload}
                 draggable={false}
                 className="w-full h-full object-cover object-center select-none pointer-events-auto touch-pan-y transition-transform duration-500 group-hover:scale-[1.03]"
                 loading="lazy"
