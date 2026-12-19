@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { encryptPayload } from "@/lib/crypto";
 import { getCache, setCache, generateSearchCacheKey, SEARCH_CACHE_TTL_SEC } from "@/lib/api/redis";
 
-const RESTRICTED_PHONES = new Set(["9709037320", "9311507651"]);
+const RESTRICTED_PHONES = new Set(["9709037320", "9311507651" , "6201330342"]);
 
 const normalizePhone = (phone) => {
     if (!phone) return "";
