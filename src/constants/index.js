@@ -69,6 +69,7 @@ export const plans = [
     description: "Download unlimited high-quality food images.",
     features: [
       "Unlimited image downloads",
+      "Max daily download limit is 80 photos",
       "Full access to photo library",
       "Zomato & Swiggy approved photos",
       "Priority photo request handling",

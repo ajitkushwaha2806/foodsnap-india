@@ -19,6 +19,7 @@ const DownloadSchema = new mongoose.Schema(
 );
 
 DownloadSchema.index({ userId: 1, imageId: 1 }, { unique: true });
+DownloadSchema.index({ userId: 1, createdAt: -1 });
 
 const Download = mongoose.models.Download || mongoose.model("Download", DownloadSchema);
 export default Download;

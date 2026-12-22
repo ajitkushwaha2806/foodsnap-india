@@ -5,6 +5,16 @@ import ImageModel from "@/models/Image";
 import Download from "@/models/Download";
 import { NextResponse } from "next/server";
 
+const MAX_DAILY_DOWNLOADS = 80;
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function getStartOfTodayIst() {
+  const nowIst = new Date(Date.now() + IST_OFFSET_MS);
+  return new Date(
+    Date.UTC(nowIst.getUTCFullYear(), nowIst.getUTCMonth(), nowIst.getUTCDate()) - IST_OFFSET_MS
+  );
+}
+
 export async function GET(request, { params }) {
   return handleDownload(request, params);
 }
@@ -131,6 +141,25 @@ async function handleDownload(request, params) {
           },
         },
         { status: 403 }
+      );
+    }
+
+    const startOfToday = getStartOfTodayIst();
+    const dailyDownloadsCount = await Download.countDocuments({
+      userId: user._id,
+      createdAt: { $gte: startOfToday },
+    });
+
+    if (dailyDownloadsCount >= MAX_DAILY_DOWNLOADS) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "DAILY_LIMIT_REACHED",
+          message: `You have reached the maximum daily download limit of ${MAX_DAILY_DOWNLOADS} photos. Please try again tomorrow.`,
+          dailyLimit: MAX_DAILY_DOWNLOADS,
+          dailyUsed: dailyDownloadsCount,
+        },
+        { status: 429 }
       );
     }
 
