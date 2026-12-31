@@ -19,6 +19,15 @@ export function NavUser() {
     fetchUser();
   }, [fetchUser]);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const handleFocus = () => {
+      fetchUser();
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [isAuthenticated, fetchUser]);
+
   const displayName = user?.name || (user?.phone ? `User-${user.phone.slice(-4)}` : "Guest User");
   const avatarFallback = displayName.charAt(0).toUpperCase();
   const planKey = (user?.subscription?.plan || "free").toLowerCase();
