@@ -2,6 +2,7 @@ import User from "@/models/User";
 import dbConnect from "@/lib/dbConnect";
 import { getAuthUser } from "@/lib/jwt";
 import { NextResponse } from "next/server";
+import { isSessionActive, sanitizeSessionsForClient } from "@/lib/session";
 
 export async function GET(request) {
   try {
@@ -27,9 +28,41 @@ export async function GET(request) {
       );
     }
 
+    if (!isSessionActive(user, authData)) {
+      const response = NextResponse.json(
+        {
+          success: false,
+          code: "SESSION_REVOKED",
+          message: "You were logged out because your account was signed in on another device.",
+          error: "Session revoked",
+        },
+        { status: 401 }
+      );
+      response.cookies.set("token", "", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        expires: new Date(0),
+      });
+      return response;
+    }
+
+    if (authData.sessionId) {
+      await User.updateOne(
+        { _id: user._id, "activeSessions.sessionId": authData.sessionId },
+        { $set: { "activeSessions.$.lastActiveAt": new Date() } }
+      );
+    }
+
     return NextResponse.json({
       success: true,
-      user,
+      user: {
+        ...user,
+        maxDevices: typeof user.maxDevices === "number" && user.maxDevices >= 1 ? user.maxDevices : 1,
+        activeSessions: sanitizeSessionsForClient(user.activeSessions),
+        currentSessionId: authData.sessionId || null,
+      },
     });
   } catch (error) {
     console.error("[Auth /me Error]:", error);

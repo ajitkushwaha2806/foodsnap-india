@@ -3,6 +3,7 @@ import axios from "axios";
 import posthog from "posthog-js";
 import { store } from "@/store";
 import { addNotification } from "@/store/slice/notificationSlice";
+import { clearSessionToken } from "@/lib/api-client";
 
 let isInterceptorSetup = false;
 
@@ -83,6 +84,10 @@ export function setupAxiosInterceptors() {
       const isAuthPage =
         window.location.pathname.startsWith("/sign-in") ||
         window.location.pathname.startsWith("/sign-up");
+
+      if (status === 401 && error.response?.data?.code === "SESSION_REVOKED") {
+        clearSessionToken();
+      }
 
       if (status === 401 && !isSilentProbe && !isAuthPage) {
         const currentPath =

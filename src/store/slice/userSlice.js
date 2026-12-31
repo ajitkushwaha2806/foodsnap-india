@@ -1,5 +1,7 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { loginUser as apiLogin, registerUser as apiRegister, getMe as apiGetMe, logoutUser as apiLogout } from "@/services/frontend/auth";
+import { clearSessionToken } from "@/lib/api-client";
+import { addNotification } from "./notificationSlice";
 
 export const registerUser = createAsyncThunk(
   "user/register",
@@ -25,11 +27,20 @@ export const loginUser = createAsyncThunk(
       const data = await apiLogin(credentials);
       return data;
     } catch (error) {
+      const data = error.response?.data;
       const message =
-        error.response?.data?.message ||
-        error.response?.data?.error ||
+        data?.message ||
+        data?.error ||
         error.message ||
         "Invalid credentials";
+      if (data?.code === "DEVICE_LIMIT_REACHED") {
+        return rejectWithValue({
+          message,
+          code: data.code,
+          maxDevices: data.maxDevices || 1,
+          activeSessions: data.activeSessions || [],
+        });
+      }
       return rejectWithValue(message);
     }
   }
@@ -37,14 +48,27 @@ export const loginUser = createAsyncThunk(
 
 export const loadUser = createAsyncThunk(
   "user/load",
-  async (_, { rejectWithValue }) => {
+  async (_, { rejectWithValue, dispatch }) => {
     try {
       const data = await apiGetMe();
       return data.user || data;
     } catch (error) {
+      const data = error.response?.data;
+      if (data?.code === "SESSION_REVOKED") {
+        clearSessionToken();
+        dispatch(
+          addNotification({
+            type: "warning",
+            message:
+              data?.message ||
+              "You were logged out because your account was signed in on another device.",
+            duration: 6000,
+          })
+        );
+      }
       return rejectWithValue(
-        error.response?.data?.message ||
-        error.response?.data?.error ||
+        data?.message ||
+        data?.error ||
         "Failed to load user profile"
       );
     }
@@ -121,7 +145,11 @@ const userSlice = createSlice({
       })
       .addCase(loginUser.rejected, (state, action) => {
         state.loading = false;
-        state.error = action.payload;
+        const payload = action.payload;
+        state.error =
+          typeof payload === "string"
+            ? payload
+            : payload?.message || "Invalid credentials";
       })
 
       .addCase(loadUser.pending, (state) => {

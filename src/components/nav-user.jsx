@@ -5,7 +5,8 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/store/hooks/useUser";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ChevronsUpDown, LogOut, Sparkles, Zap, HelpCircle, LogIn } from "lucide-react";
+import { ChevronsUpDown, LogOut, Sparkles, Zap, HelpCircle, LogIn, MonitorSmartphone } from "lucide-react";
+import { logoutUser as apiLogoutSession } from "@/services/frontend/auth";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -37,6 +38,14 @@ export function NavUser() {
       : planKey
     : "Free";
   const credits = user?.credits ?? 0;
+  const maxDevices = user?.maxDevices || 1;
+  const activeSessions = Array.isArray(user?.activeSessions) ? user.activeSessions : [];
+  const currentSessionId = user?.currentSessionId || "";
+
+  const handleLogoutOtherDevice = async (sessionId) => {
+    await apiLogoutSession(sessionId);
+    fetchUser?.();
+  };
 
   const logoutUser = async () => {
     await logout();
@@ -182,6 +191,46 @@ export function NavUser() {
                   <span className="text-xs font-bold text-primary">
                     {credits} left
                   </span>
+                </div>
+              )}
+
+              {/* Active logged-in devices */}
+              {activeSessions.length > 0 && (
+                <div className="mt-2 rounded-md bg-slate-50 px-2.5 py-1.5 border border-slate-100 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <MonitorSmartphone className="size-3.5 text-primary" />
+                      <span className="text-[11px] font-medium text-slate-700">
+                        Devices
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-600">
+                      {activeSessions.length}/{maxDevices}
+                    </span>
+                  </div>
+                  {activeSessions.map((session) => {
+                    const isCurrent = session.sessionId === currentSessionId;
+                    return (
+                      <div key={session.sessionId} className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                        <span className="truncate">
+                          {session.deviceName || "Device"}
+                        </span>
+                        {isCurrent ? (
+                          <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">
+                            This device
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleLogoutOtherDevice(session.sessionId)}
+                            className="shrink-0 text-[10px] font-medium text-red-600 hover:underline cursor-pointer"
+                          >
+                            Log out
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </DropdownMenuLabel>

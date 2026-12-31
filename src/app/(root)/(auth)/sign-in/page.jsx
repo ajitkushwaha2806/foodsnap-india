@@ -8,17 +8,21 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useUser } from "@/store/hooks/useUser";
+import { useNotification } from "@/store/hooks/useNotification";
 import { Card, CardContent } from "@/components/ui/card";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Phone, Eye, EyeOff, Lock, Loader2, ArrowLeft, ArrowRight, ShieldCheck } from "lucide-react";
+import { Phone, Eye, EyeOff, Lock, Loader2, ArrowLeft, ArrowRight, ShieldCheck, MonitorSmartphone, LogOut } from "lucide-react";
 import posthog from "posthog-js";
 
 export default function SignInPage() {
   const [showPassword, setShowPassword] = useState(false);
+  const [deviceConflict, setDeviceConflict] = useState(null);
+  const [forcingLogoutId, setForcingLogoutId] = useState("");
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectPath = searchParams.get("redirect") || "/";
   const { login, loading, error: apiError } = useUser();
+  const { error: notifyError, success: notifySuccess } = useNotification();
 
   const formik = useFormik({
     initialValues: {
@@ -34,15 +38,49 @@ export default function SignInPage() {
         .min(6, "Password must be at least 6 characters"),
     }),
     onSubmit: async (values) => {
+      setDeviceConflict(null);
       try {
         await login(values);
         posthog.capture("user_signed_in");
         router.push(redirectPath);
       } catch (err) {
-        console.error("Login error:", err);
+        if (err?.code === "DEVICE_LIMIT_REACHED") {
+          setDeviceConflict({
+            message: err.message,
+            maxDevices: err.maxDevices || 1,
+            activeSessions: err.activeSessions || [],
+          });
+          notifyError(
+            err.message ||
+              "You can't use this ID on another device. Please log out from the other device first.",
+            { duration: 6000 }
+          );
+        } else {
+          console.error("Login error:", err);
+        }
       }
     },
   });
+
+  const handleLogoutOtherDeviceAndLogin = async (sessionId) => {
+    setForcingLogoutId(sessionId);
+    try {
+      await login({
+        ...formik.values,
+        forceLogout: true,
+        logoutSessionId: sessionId,
+      });
+      posthog.capture("user_signed_in", { forced_other_device_logout: true });
+      notifySuccess("Logged out the other device and signed in here.");
+      router.push(redirectPath);
+    } catch (err) {
+      notifyError(
+        typeof err === "string" ? err : err?.message || "Failed to switch device."
+      );
+    } finally {
+      setForcingLogoutId("");
+    }
+  };
 
   const firstError =
     formik.submitCount > 0 && Object.keys(formik.errors).length > 0
@@ -142,13 +180,64 @@ export default function SignInPage() {
               )}
             </div>
 
-            {firstError && !formik.errors.phone && !formik.errors.password && (
+            {firstError && !formik.errors.phone && !formik.errors.password && !deviceConflict && (
               <div className="pt-1">
                 <Alert
                   duration={0}
                   variant="error"
                   message={firstError}
                 />
+              </div>
+            )}
+
+            {deviceConflict && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50/90 p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <MonitorSmartphone className="size-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-semibold text-amber-900">
+                      Already signed in on {deviceConflict.activeSessions.length}/{deviceConflict.maxDevices} allowed device{deviceConflict.maxDevices > 1 ? "s" : ""}
+                    </p>
+                    <p className="text-[11px] text-amber-800 leading-relaxed">
+                      {deviceConflict.message}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  {deviceConflict.activeSessions.map((session) => (
+                    <div
+                      key={session.sessionId}
+                      className="flex items-center justify-between gap-2 rounded-md bg-white px-2.5 py-2 border border-amber-200/80"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-slate-800 truncate">
+                          {session.deviceName || "Active Device"}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          Last active: {session.lastActiveAt ? new Date(session.lastActiveAt).toLocaleString() : "Recently"}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={loading || Boolean(forcingLogoutId)}
+                        onClick={() => handleLogoutOtherDeviceAndLogin(session.sessionId)}
+                        className="h-7 px-2.5 text-[11px] shrink-0 cursor-pointer"
+                      >
+                        {forcingLogoutId === session.sessionId ? (
+                          <Loader2 className="size-3 animate-spin" />
+                        ) : (
+                          <>
+                            <LogOut className="size-3 mr-1" />
+                            <span>Log out &amp; Sign in</span>
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 

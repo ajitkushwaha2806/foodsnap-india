@@ -29,15 +29,23 @@ export const getMe = async (customToken) => {
   return response.data;
 };
 
-export const logoutUser = async () => {
+export const logoutUser = async (sessionId = "") => {
   try {
-    await apiClient.post(API_ENDPOINTS.AUTH.LOGOUT);
+    const res = await apiClient.post(
+      API_ENDPOINTS.AUTH.LOGOUT,
+      sessionId ? { sessionId } : {}
+    );
+    if (!sessionId) {
+      clearSessionToken();
+    }
+    return res.data;
   } catch (err) {
     console.warn("[AuthService] Logout API warning:", err?.message || err);
-  } finally {
-    clearSessionToken();
+    if (!sessionId) {
+      clearSessionToken();
+    }
+    return { success: true, message: "Logged out successfully." };
   }
-  return { success: true, message: "Logged out successfully." };
 };
 
 const AuthService = {

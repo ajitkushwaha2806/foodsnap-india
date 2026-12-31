@@ -4,8 +4,9 @@ import dbConnect from "@/lib/dbConnect";
 import ImageModel from "@/models/Image";
 import Download from "@/models/Download";
 import { NextResponse } from "next/server";
+import { isSessionActive } from "@/lib/session";
 
-const MAX_DAILY_DOWNLOADS = 80;
+const DEFAULT_MAX_DAILY_DOWNLOADS = 80;
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 function getStartOfTodayIst() {
@@ -99,6 +100,17 @@ async function handleDownload(request, params) {
       );
     }
 
+    if (!isSessionActive(user, authUser)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "SESSION_REVOKED",
+          message: "You were logged out because your account was signed in on another device.",
+        },
+        { status: 401 }
+      );
+    }
+
     const image = await ImageModel.findById(imageId).lean();
     if (!image) {
       return NextResponse.json(
@@ -144,19 +156,24 @@ async function handleDownload(request, params) {
       );
     }
 
+    const userDailyLimit =
+      typeof user.dailyDownloadLimit === "number" && user.dailyDownloadLimit >= 0
+        ? user.dailyDownloadLimit
+        : DEFAULT_MAX_DAILY_DOWNLOADS;
+
     const startOfToday = getStartOfTodayIst();
     const dailyDownloadsCount = await Download.countDocuments({
       userId: user._id,
       createdAt: { $gte: startOfToday },
     });
 
-    if (dailyDownloadsCount >= MAX_DAILY_DOWNLOADS) {
+    if (dailyDownloadsCount >= userDailyLimit) {
       return NextResponse.json(
         {
           success: false,
           code: "DAILY_LIMIT_REACHED",
-          message: `You have reached the maximum daily download limit of ${MAX_DAILY_DOWNLOADS} photos. Please try again tomorrow.`,
-          dailyLimit: MAX_DAILY_DOWNLOADS,
+          message: `You have reached the maximum daily download limit of ${userDailyLimit} photos. Please try again tomorrow.`,
+          dailyLimit: userDailyLimit,
           dailyUsed: dailyDownloadsCount,
         },
         { status: 429 }

@@ -3,11 +3,12 @@ import jwt from "jsonwebtoken";
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES_IN = "30d";
 
-export function signToken(user) {
+export function signToken(user, sessionId = null) {
   const payload = {
     userId: user._id ? user._id.toString() : user.id,
     phone: user.phone,
     name: user.name || "",
+    ...(sessionId ? { sessionId } : {}),
   };
 
   return jwt.sign(payload, JWT_SECRET, {

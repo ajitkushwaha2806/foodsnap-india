@@ -4,6 +4,7 @@ import { signToken } from "@/lib/jwt";
 import dbConnect from "@/lib/dbConnect";
 import { NextResponse } from "next/server";
 import { validateRequiredFields } from "@/lib/api/helper";
+import { createSessionEntry, sanitizeSessionsForClient } from "@/lib/session";
 
 export async function POST(request) {
   try {
@@ -40,6 +41,8 @@ export async function POST(request) {
 
     const hashedPassword = await bcrypt.hash(cleanPassword, 10);
 
+    const initialSession = createSessionEntry(request);
+
     const newUser = await User.create({
       name: cleanName || `Foodie_${cleanPhone.slice(-4)}`,
       phone: cleanPhone,
@@ -51,9 +54,11 @@ export async function POST(request) {
         plan: "free",
       },
       totalImagesDownloaded: 0,
+      maxDevices: 1,
+      activeSessions: [initialSession],
     });
 
-    const token = signToken(newUser);
+    const token = signToken(newUser, initialSession.sessionId);
 
     const userPayload = {
       _id: newUser._id,
@@ -62,6 +67,9 @@ export async function POST(request) {
       credits: newUser.credits,
       subscription: newUser.subscription,
       totalImagesDownloaded: newUser.totalImagesDownloaded,
+      maxDevices: newUser.maxDevices,
+      activeSessions: sanitizeSessionsForClient(newUser.activeSessions),
+      currentSessionId: initialSession.sessionId,
       createdAt: newUser.createdAt,
     };
 
